@@ -316,15 +316,50 @@ namespace DAL
         {
             get
             {
-                if (_cachedProviderDB != EnumProvidersDB.DB_NONE) return _cachedProviderDB;
+                if (_cachedProviderDB != EnumProvidersDB.DB_NONE && _cachedProviderDB != EnumProvidersDB.DB_UNKNOWN_PROV) return _cachedProviderDB;
                 lock (_configSync)
                 {
-                    if (_cachedProviderDB != EnumProvidersDB.DB_NONE) return _cachedProviderDB;
+                    if (_cachedProviderDB != EnumProvidersDB.DB_NONE && _cachedProviderDB != EnumProvidersDB.DB_UNKNOWN_PROV) return _cachedProviderDB;
                     var val = ReadAppSetting("ProviderDB");
-                    if (val != null && short.TryParse(val, out short p))
+                    if (val != null && short.TryParse(val, out short p) && p > 0)
+                    {
                         _cachedProviderDB = (EnumProvidersDB)p;
+                    }
                     else
-                        _cachedProviderDB = ReadXmlValue("ProviderDB", EnumProvidersDB.DB_SQL);
+                    {
+                        var xmlVal = ReadXmlValue("ProviderDB", EnumProvidersDB.DB_NONE);
+                        if (xmlVal != EnumProvidersDB.DB_NONE && xmlVal != EnumProvidersDB.DB_UNKNOWN_PROV)
+                        {
+                            _cachedProviderDB = xmlVal;
+                        }
+                        else
+                        {
+                            switch (GetProvider)
+                            {
+                                case EnumProviders.OracleClient:
+                                    _cachedProviderDB = EnumProvidersDB.DB_ORACLE;
+                                    break;
+                                case EnumProviders.MySqlClient:
+                                    _cachedProviderDB = EnumProvidersDB.DB_MYSQL;
+                                    break;
+                                case EnumProviders.Npgsql:
+                                    _cachedProviderDB = EnumProvidersDB.DB_POSTGRESQL;
+                                    break;
+                                case EnumProviders.SQLLITE:
+                                    _cachedProviderDB = EnumProvidersDB.DB_SQLITE;
+                                    break;
+                                case EnumProviders.SAPHANNA:
+                                    _cachedProviderDB = EnumProvidersDB.DB_SAPHANNA;
+                                    break;
+                                case EnumProviders.ODBC:
+                                    _cachedProviderDB = EnumProvidersDB.DB_ODBC;
+                                    break;
+                                default:
+                                    _cachedProviderDB = EnumProvidersDB.DB_SQL;
+                                    break;
+                            }
+                        }
+                    }
                     return _cachedProviderDB;
                 }
             }
@@ -349,6 +384,7 @@ namespace DAL
             _isolationLevel = IsolationLevel.ReadCommitted;
             _commandBehavior = CommandBehavior.CloseConnection;
             _provider = ProviderFactory.GetProvider;
+            _providerDB = ProviderFactory.GetProviderDB;
         }
 
         public void Dispose()
@@ -454,7 +490,41 @@ namespace DAL
 
         public EnumProvidersDB ProviderDB
         {
-            get => _providerDB;
+            get
+            {
+                if (_providerDB == EnumProvidersDB.DB_UNKNOWN_PROV || _providerDB == EnumProvidersDB.DB_NONE)
+                {
+                    _providerDB = ProviderFactory.GetProviderDB;
+                }
+                if (_providerDB == EnumProvidersDB.DB_UNKNOWN_PROV || _providerDB == EnumProvidersDB.DB_NONE)
+                {
+                    switch (Provider)
+                    {
+                        case EnumProviders.OracleClient:
+                            _providerDB = EnumProvidersDB.DB_ORACLE;
+                            break;
+                        case EnumProviders.MySqlClient:
+                            _providerDB = EnumProvidersDB.DB_MYSQL;
+                            break;
+                        case EnumProviders.Npgsql:
+                            _providerDB = EnumProvidersDB.DB_POSTGRESQL;
+                            break;
+                        case EnumProviders.SQLLITE:
+                            _providerDB = EnumProvidersDB.DB_SQLITE;
+                            break;
+                        case EnumProviders.SAPHANNA:
+                            _providerDB = EnumProvidersDB.DB_SAPHANNA;
+                            break;
+                        case EnumProviders.ODBC:
+                            _providerDB = EnumProvidersDB.DB_ODBC;
+                            break;
+                        default:
+                            _providerDB = EnumProvidersDB.DB_SQL;
+                            break;
+                    }
+                }
+                return _providerDB;
+            }
             set => _providerDB = value;
         }
 
