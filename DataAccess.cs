@@ -229,7 +229,9 @@ namespace DAL
             return param;
         }
 
-        public static IDbTransaction GetTransaction(IDbConnection conn, IsolationLevel transisolationLevel) => conn.BeginTransaction(transisolationLevel);
+        public static IDbTransaction GetTransaction(IDbConnection conn, IsolationLevel transisolationLevel) =>
+            // Unspecified no lo admiten todos los motores: se usa el nivel propio de cada uno
+            transisolationLevel == IsolationLevel.Unspecified ? conn.BeginTransaction() : conn.BeginTransaction(transisolationLevel);
 
         private static string _cachedConnectionString;
         private static EnumProviders _cachedProvider = EnumProviders.none;
@@ -474,6 +476,50 @@ namespace DAL
             }
         }
 
+        /// <summary>
+        /// Une el comando a la transaccion abierta con BeginTrans. Si no hay transaccion, abre una conexion propia
+        /// y la devuelve para que el metodo que la pidio la cierre; dentro de una transaccion devuelve null.
+        /// </summary>
+        private IDbConnection AsignarConexion(IDbCommand cmd)
+        {
+            if (IsInTransaction())
+            {
+                cmd.Connection = _conn;
+                cmd.Transaction = _trans;
+                return null;
+            }
+            IDbConnection conn = ProviderFactory.GetConnection(GetConnectionString, Provider);
+            try
+            {
+                cmd.Connection = conn;
+                conn.Open();
+                return conn;
+            }
+            catch
+            {
+                conn.Dispose();
+                throw;
+            }
+        }
+
+        private async Task<IDbConnection> AsignarConexionAsync(DbCommand cmd)
+        {
+            if (IsInTransaction())
+                return AsignarConexion(cmd);
+            var conn = (DbConnection)ProviderFactory.GetConnection(GetConnectionString, Provider);
+            try
+            {
+                cmd.Connection = conn;
+                await conn.OpenAsync();
+                return conn;
+            }
+            catch
+            {
+                conn.Dispose();
+                throw;
+            }
+        }
+
         public void ClearAllPools() => ProviderFactory.ClearAllPools(Provider);
 
         public IDbConnection GetConnection()
@@ -670,11 +716,9 @@ namespace DAL
             EnsureNotDisposed();
             try
             {
-                using (IDbConnection conn = ProviderFactory.GetConnection(GetConnectionString, Provider))
                 using (IDbCommand cmd = ProviderFactory.GetCommand(strSQL, cmdtype, CmdTimeout, parameterArray, Provider))
+                using (AsignarConexion(cmd))
                 {
-                    cmd.Connection = conn;
-                    conn.Open();
                     IDbDataAdapter da = ProviderFactory.GetAdapter(Provider);
                     da.SelectCommand = cmd;
                     da.Fill(ds);
@@ -693,7 +737,8 @@ namespace DAL
             {
                 IDbCommand cmd = ProviderFactory.GetCommand(strSQL, cmdtype, CmdTimeout, parameterArray, Provider);
                 PrepareAll(cmd, ref conn, strSQL, cmdtype, parameterArray);
-                return cmd.ExecuteReader(ReaderCommandBehavior);
+                // Dentro de una transaccion, cerrar el lector no debe cerrar la conexion
+                return cmd.ExecuteReader(IsInTransaction() ? ReaderCommandBehavior & ~CommandBehavior.CloseConnection : ReaderCommandBehavior);
             }
             catch (Exception ex)
             {
@@ -773,11 +818,9 @@ namespace DAL
             EnsureNotDisposed();
             try
             {
-                using (IDbConnection conn = ProviderFactory.GetConnection(GetConnectionString, Provider))
                 using (IDbCommand cmd = ProviderFactory.GetCommand(strSQL, cmdtype, CmdTimeout, parameterArray, Provider))
+                using (AsignarConexion(cmd))
                 {
-                    cmd.Connection = conn;
-                    conn.Open();
                     return cmd.ExecuteNonQuery();
                 }
             }
@@ -898,11 +941,9 @@ namespace DAL
             EnsureNotDisposed();
             try
             {
-                using (IDbConnection conn = ProviderFactory.GetConnection(GetConnectionString, Provider))
                 using (IDbCommand cmd = ProviderFactory.GetCommand(strSQL, cmdtype, CmdTimeout, parameterArray, Provider))
+                using (AsignarConexion(cmd))
                 {
-                    cmd.Connection = conn;
-                    conn.Open();
                     return cmd.ExecuteScalar();
                 }
             }
@@ -1064,11 +1105,9 @@ namespace DAL
             var ds = new DataSet("DataSet");
             try
             {
-                using (var conn = (DbConnection)ProviderFactory.GetConnection(GetConnectionString, Provider))
                 using (var cmd = (DbCommand)ProviderFactory.GetCommand(strSQL, cmdtype, CmdTimeout, parameterArray, Provider))
+                using (await AsignarConexionAsync(cmd))
                 {
-                    cmd.Connection = conn;
-                    await conn.OpenAsync();
                     var da = (DbDataAdapter)ProviderFactory.GetAdapter(Provider);
                     da.SelectCommand = cmd;
                     await Task.Run(() => da.Fill(ds));
@@ -1087,11 +1126,9 @@ namespace DAL
             EnsureNotDisposed();
             try
             {
-                using (var conn = (DbConnection)ProviderFactory.GetConnection(GetConnectionString, Provider))
                 using (var cmd = (DbCommand)ProviderFactory.GetCommand(strSQL, cmdtype, CmdTimeout, parameterArray, Provider))
+                using (await AsignarConexionAsync(cmd))
                 {
-                    cmd.Connection = conn;
-                    await conn.OpenAsync();
                     return await cmd.ExecuteNonQueryAsync();
                 }
             }
@@ -1107,11 +1144,9 @@ namespace DAL
             EnsureNotDisposed();
             try
             {
-                using (var conn = (DbConnection)ProviderFactory.GetConnection(GetConnectionString, Provider))
                 using (var cmd = (DbCommand)ProviderFactory.GetCommand(strSQL, cmdtype, CmdTimeout, parameterArray, Provider))
+                using (await AsignarConexionAsync(cmd))
                 {
-                    cmd.Connection = conn;
-                    await conn.OpenAsync();
                     return await cmd.ExecuteScalarAsync();
                 }
             }
